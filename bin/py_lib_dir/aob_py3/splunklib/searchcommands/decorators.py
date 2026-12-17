@@ -1,6 +1,4 @@
-# coding=utf-8
-#
-# Copyright © 2011-2024 Splunk, Inc.
+# Copyright © 2011-2026 Splunk, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License"): you may
 # not use this file except in compliance with the License. You may obtain
@@ -17,14 +15,14 @@
 
 from collections import OrderedDict
 from inspect import getmembers, isclass, isfunction
+from json.encoder import encode_basestring_ascii as json_encode_string
 
-
-from .internals import ConfigurationSettingsType, json_encode_string
-from .validators import OptionName
+from splunklib.searchcommands.internals import ConfigurationSettingsType
+from splunklib.searchcommands.validators import OptionName
 
 
 class Configuration:
-    """ Defines the configuration settings for a search command.
+    """Defines the configuration settings for a search command.
 
     Documents, validates, and ensures that only relevant configuration settings are applied. Adds a :code:`name` class
     variable to search command classes that don't have one. The :code:`name` is derived from the name of the class.
@@ -33,6 +31,7 @@ class Configuration:
     <http://docs.splunk.com/Documentation/Splunk/latest/Search/Searchcommandstyleguide>`__
 
     """
+
     def __init__(self, o=None, **kwargs):
         #
         # The o argument enables the configuration decorator to be used with or without parentheses. For example, it
@@ -53,39 +52,38 @@ class Configuration:
         self.settings = kwargs
 
     def __call__(self, o):
-
         if isfunction(o):
             # We must wait to finalize configuration as the class containing this function is under construction
             # at the time this call to decorate a member function. This will be handled in the call to
             # o.ConfigurationSettings.fix_up(o) in the elif clause of this code block.
             o._settings = self.settings
         elif isclass(o):
-
             # Set command name
 
             name = o.__name__
-            if name.endswith('Command'):
-                name = name[:-len('Command')]
+            if name.endswith("Command"):
+                name = name[: -len("Command")]
             o.name = str(name.lower())
 
             # Construct ConfigurationSettings instance for the command class
 
             o.ConfigurationSettings = ConfigurationSettingsType(
-                module=o.__module__ + '.' + o.__name__,
-                name='ConfigurationSettings',
-                bases=(o.ConfigurationSettings,))
+                module=o.__module__ + "." + o.__name__,
+                name="ConfigurationSettings",
+                bases=(o.ConfigurationSettings,),
+            )
 
             ConfigurationSetting.fix_up(o.ConfigurationSettings, self.settings)
             o.ConfigurationSettings.fix_up(o)
             Option.fix_up(o)
         else:
-            raise TypeError(f'Incorrect usage: Configuration decorator applied to {type(o)}')
+            raise TypeError(f"Incorrect usage: Configuration decorator applied to {type(o)}")
 
         return o
 
 
 class ConfigurationSetting(property):
-    """ Generates a :class:`property` representing the named configuration setting
+    """Generates a :class:`property` representing the named configuration setting
 
     This is a convenience function designed to reduce the amount of boiler-plate code you must write; most notably for
     property setters.
@@ -105,7 +103,17 @@ class ConfigurationSetting(property):
     :rtype: property
 
     """
-    def __init__(self, fget=None, fset=None, fdel=None, doc=None, name=None, readonly=None, value=None):
+
+    def __init__(
+        self,
+        fget=None,
+        fset=None,
+        fdel=None,
+        doc=None,
+        name=None,
+        readonly=None,
+        value=None,
+    ):
         property.__init__(self, fget=fget, fset=fset, fdel=fdel, doc=doc)
         self._readonly = readonly
         self._value = value
@@ -125,23 +133,20 @@ class ConfigurationSetting(property):
 
     @staticmethod
     def fix_up(cls, values):
-
         is_configuration_setting = lambda attribute: isinstance(attribute, ConfigurationSetting)
         definitions = getmembers(cls, is_configuration_setting)
         i = 0
 
         for name, setting in definitions:
-
             if setting._name is None:
                 setting._name = name = str(name)
             else:
                 name = setting._name
 
             validate, specification = setting._get_specification()
-            backing_field_name = '_' + name
+            backing_field_name = "_" + name
 
             if setting.fget is None and setting.fset is None and setting.fdel is None:
-
                 value = setting._value
 
                 if setting._readonly or value is not None:
@@ -155,14 +160,17 @@ class ConfigurationSetting(property):
                 if not setting._readonly:
 
                     def fset(bfn, validate, specification, name):
-                        return lambda this, value: setattr(this, bfn, validate(specification, name, value))
+                        return lambda this, value: setattr(
+                            this, bfn, validate(specification, name, value)
+                        )
 
-                    setting = setting.setter(fset(backing_field_name, validate, specification, name))
+                    setting = setting.setter(
+                        fset(backing_field_name, validate, specification, name)
+                    )
 
                 setattr(cls, name, setting)
 
             def is_supported_by_protocol(supporting_protocols):
-
                 def is_supported_by_protocol(version):
                     return version in supporting_protocols
 
@@ -170,7 +178,9 @@ class ConfigurationSetting(property):
 
             del setting._name, setting._value, setting._readonly
 
-            setting.is_supported_by_protocol = is_supported_by_protocol(specification.supporting_protocols)
+            setting.is_supported_by_protocol = is_supported_by_protocol(
+                specification.supporting_protocols
+            )
             setting.supporting_protocols = specification.supporting_protocols
             setting.backing_field_name = backing_field_name
             definitions[i] = setting
@@ -184,15 +194,15 @@ class ConfigurationSetting(property):
                 continue
 
             if setting.fset is None:
-                raise ValueError(f'The value of configuration setting {name} is fixed')
+                raise ValueError(f"The value of configuration setting {name} is fixed")
 
             setattr(cls, backing_field_name, validate(specification, name, value))
             del values[name]
 
         if len(values) > 0:
             settings = sorted(list(values.items()))
-            settings = [f'{n_v[0]}={n_v[1]}' for n_v in settings]
-            raise AttributeError('Inapplicable configuration settings: ' + ', '.join(settings))
+            settings = [f"{n_v[0]}={n_v[1]}" for n_v in settings]
+            raise AttributeError("Inapplicable configuration settings: " + ", ".join(settings))
 
         cls.configuration_setting_definitions = definitions
 
@@ -203,19 +213,18 @@ class ConfigurationSetting(property):
         return other
 
     def _get_specification(self):
-
         name = self._name
 
         try:
             specification = ConfigurationSettingsType.specification_matrix[name]
         except KeyError:
-            raise AttributeError(f'Unknown configuration setting: {name}={repr(self._value)}')
+            raise AttributeError(f"Unknown configuration setting: {name}={self._value!r}")
 
         return ConfigurationSettingsType.validate_configuration_setting, specification
 
 
 class Option(property):
-    """ Represents a search command option.
+    """Represents a search command option.
 
     Required options must be specified on the search command line.
 
@@ -233,12 +242,14 @@ class Option(property):
             doc=''' **Syntax:** **total=***<fieldname>*
             **Description:** Name of the field that will hold the computed
             sum''',
-            require=True, validate=Fieldname())
+            require=True,
+            validate=Fieldname(),
+        )
 
     **Example:**
 
     Long form. Useful when you wish to manage the option value and its deleter/getter/setter side-effects yourself. You
-    must provide a getter and a setter. If your :code:`Option` requires `destruction <https://docs.python.org/2/reference/datamodel.html#object.__del__>`_ you must
+    must provide a getter and a setter. If your :code:`Option` requires `destruction <https://docs.python.org/3/reference/datamodel.html#object.__del__>`_ you must
     also provide a deleter. You must be prepared to accept a value of :const:`None` which indicates that your
     :code:`Option` is unset.
 
@@ -267,7 +278,18 @@ class Option(property):
             self._logging_configuration = None
 
     """
-    def __init__(self, fget=None, fset=None, fdel=None, doc=None, name=None, default=None, require=None, validate=None):
+
+    def __init__(
+        self,
+        fget=None,
+        fset=None,
+        fdel=None,
+        doc=None,
+        name=None,
+        default=None,
+        require=None,
+        validate=None,
+    ):
         property.__init__(self, fget, fset, fdel, doc)
         self.name = name
         self.default = default
@@ -290,21 +312,19 @@ class Option(property):
 
     @classmethod
     def fix_up(cls, command_class):
-
         is_option = lambda attribute: isinstance(attribute, Option)
         definitions = getmembers(command_class, is_option)
         validate_option_name = OptionName()
         i = 0
 
         for name, option in definitions:
-
             if option.name is None:
                 option.name = name  # no validation required
             else:
                 validate_option_name(option.name)
 
             if option.fget is None and option.fset is None and option.fdel is None:
-                backing_field_name = '_' + name
+                backing_field_name = "_" + name
 
                 def fget(bfn):
                     return lambda this: getattr(this, bfn, None)
@@ -344,11 +364,12 @@ class Option(property):
     # region Types
 
     class Item:
-        """ Presents an instance/class view over a search command `Option`.
+        """Presents an instance/class view over a search command `Option`.
 
         This class is used by SearchCommand.process to parse and report on option values.
 
         """
+
         def __init__(self, command, option):
             self._command = command
             self._option = option
@@ -357,12 +378,12 @@ class Option(property):
             self._format = str if validator is None else validator.format
 
         def __repr__(self):
-            return '(' + repr(self.name) + ', ' + repr(self._format(self.value)) + ')'
+            return "(" + repr(self.name) + ", " + repr(self._format(self.value)) + ")"
 
         def __str__(self):
             value = self.value
-            value = 'None' if value is None else json_encode_string(self._format(value))
-            return self.name + '=' + value
+            value = "None" if value is None else json_encode_string(self._format(value))
+            return self.name + "=" + value
 
         # region Properties
 
@@ -372,9 +393,7 @@ class Option(property):
 
         @property
         def is_set(self):
-            """ Indicates whether an option value was provided as argument.
-
-            """
+            """Indicates whether an option value was provided as argument."""
             return self._is_set
 
         @property
@@ -405,22 +424,26 @@ class Option(property):
         # endregion
 
     class View(OrderedDict):
-        """ Presents an ordered dictionary view of the set of :class:`Option` arguments to a search command.
+        """Presents an ordered dictionary view of the set of :class:`Option` arguments to a search command.
 
         This class is used by SearchCommand.process to parse and report on option values.
 
         """
+
         def __init__(self, command):
             definitions = type(command).option_definitions
             item_class = Option.Item
-            OrderedDict.__init__(self, ((option.name, item_class(command, option)) for (name, option) in definitions))
+            OrderedDict.__init__(
+                self,
+                ((option.name, item_class(command, option)) for (name, option) in definitions),
+            )
 
         def __repr__(self):
-            text = 'Option.View([' + ','.join([repr(item) for item in self.values()]) + '])'
+            text = "Option.View([" + ",".join([repr(item) for item in self.values()]) + "])"
             return text
 
         def __str__(self):
-            text = ' '.join([str(item) for item in self.values() if item.is_set])
+            text = " ".join([str(item) for item in self.values() if item.is_set])
             return text
 
         # region Methods
@@ -435,8 +458,7 @@ class Option(property):
 
         # endregion
 
-
     # endregion
 
 
-__all__ = ['Configuration', 'Option']
+__all__ = ["Configuration", "Option"]

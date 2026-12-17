@@ -25,9 +25,8 @@ from . import splunk_common_data
 from . import splunk_fakes
 
 from bin.powermax_splunk_core.driver.powermax_splunk import PMaxSplunk
-
-from PyU4V import rest_requests
-from PyU4V.utils import exception
+from bin.powermax_splunk_core.driver.unisphere_client import (
+    UnisphereApiError, UnisphereNotFoundError)
 
 
 class PowerMaxSplunkTest(testtools.TestCase):
@@ -39,30 +38,60 @@ class PowerMaxSplunkTest(testtools.TestCase):
         self.data = splunk_common_data.CommonData()
         self.helper = splunk_fakes.FakeSplunkHelper()
         self.writer = splunk_fakes.FakeSplunkWriter()
-        with mock.patch.object(
-                rest_requests.RestRequests, 'establish_rest_session',
-                return_value=splunk_fakes.FakeRequestsSession()):
+        with splunk_fakes.fake_unisphere_session():
             self.spl = PMaxSplunk(helper=self.helper, event_writer=self.writer)
-            self.conn = self.spl.conn
-            self.rest_client = self.conn.rest_client
+            self.client = self.spl.client
+            self.session = self.client.session
 
     def tearDown(self):
         """tearDown."""
         super().tearDown()
 
-    def test_establish_pyu4v_connection(self):
-        """Test _establish_pyu4v_connection default config."""
+    def test_establish_unisphere_client(self):
+        """Test _establish_unisphere_client default config."""
         # Check IP address & Port
-        self.assertIn(self.data.U4P_IP_ADDRESS, self.rest_client.base_url)
-        self.assertIn(self.data.U4P_PORT, self.rest_client.base_url)
+        self.assertIn(self.data.U4P_IP_ADDRESS, self.client.base_url)
+        self.assertIn(self.data.U4P_PORT, self.client.base_url)
+        # Check the enhanced bulk API base URL
+        self.assertTrue(self.client.enhanced_base_url.endswith('univmax/rest'))
         # Check Username & Password
-        self.assertEqual(self.data.U4P_USERNAME, self.rest_client.username)
-        self.assertEqual(self.data.U4P_PASSWORD, self.rest_client.password)
-        # Check SSL Configuration
-        self.assertEqual(self.data.U4P_SSL_CERT_LOC,
-                         self.rest_client.verify_ssl)
+        self.assertEqual(
+            (self.data.U4P_USERNAME, self.data.U4P_PASSWORD),
+            (self.session.auth.username, self.session.auth.password))
+        # Check SSL Configuration, a cert path is passed through as-is
+        self.assertEqual(self.data.U4P_SSL_CERT_LOC, self.session.verify)
         # Check REST timeout
-        self.assertEqual(self.data.U4P_REST_TIMEOUT, self.rest_client.timeout)
+        self.assertEqual(self.data.U4P_REST_TIMEOUT, self.client.timeout)
+        # Check array ID
+        self.assertEqual(self.data.U4P_POWERMAX_ID_A, self.client.array_id)
+
+    def test_ssl_verify_setting_variations(self):
+        """Test _get_ssl_verify_setting with u4v_ssl_verify only (no ca_bundle)."""
+        self.helper.arg_mapping['u4v_ssl_ca_bundle'] = None
+        for setting, expected in (
+                (None, True), ('', True), (True, True), (False, False),
+                ('true', True), ('True', True), ('1', True),
+                ('false', False), ('False', False), ('0', False)):
+            self.helper.arg_mapping['u4v_ssl_verify'] = setting
+            self.assertEqual(expected, self.spl._get_ssl_verify_setting())
+
+    def test_ssl_verify_ca_bundle_path(self):
+        """CA bundle path is returned when SSL is enabled and ca_bundle is set."""
+        self.helper.arg_mapping['u4v_ssl_verify'] = 'true'
+        self.helper.arg_mapping['u4v_ssl_ca_bundle'] = '/path/to/ca.pem'
+        self.assertEqual('/path/to/ca.pem', self.spl._get_ssl_verify_setting())
+
+    def test_ssl_verify_ca_bundle_ignored_when_disabled(self):
+        """CA bundle is ignored when SSL verification is disabled."""
+        self.helper.arg_mapping['u4v_ssl_verify'] = 'false'
+        self.helper.arg_mapping['u4v_ssl_ca_bundle'] = '/path/to/ca.pem'
+        self.assertFalse(self.spl._get_ssl_verify_setting())
+
+    def test_ssl_verify_empty_ca_bundle_returns_true(self):
+        """Empty ca_bundle with SSL enabled returns True (use Certifi)."""
+        self.helper.arg_mapping['u4v_ssl_verify'] = 'true'
+        self.helper.arg_mapping['u4v_ssl_ca_bundle'] = ''
+        self.assertTrue(self.spl._get_ssl_verify_setting())
 
     def test_is_category_enabled_legacy_bool(self):
         """Test _is_category_enabled legacy config setting True."""
@@ -114,18 +143,50 @@ class PowerMaxSplunkTest(testtools.TestCase):
         self.assertRaises(ValueError,
                           self.spl._validate_configuration)
 
-    def test_validate_configuration_invalid_uni_version(self):
-        """Test _validate_configuration with incorrect Unisphere version."""
-        with mock.patch.object(self.spl.conn.common,
-                               'get_resource',
-                               return_value={'version': 'V9.1.0.0'}):
+    def test_validate_configuration_unsupported_uni_version(self):
+        """Test _validate_configuration below the minimum Unisphere version.
+
+        Unisphere 10.0 predates the enhanced bulk endpoints and is rejected.
+        """
+        with mock.patch.object(
+                self.spl.client, 'get_uni_version',
+                return_value=('V10.0.0.0', '100')):
             self.assertRaises(EnvironmentError,
                               self.spl._validate_configuration)
+
+    def test_validate_configuration_kpi_only_uni_version(self):
+        """Test _validate_configuration on Unisphere 10.1 to 10.4.
+
+        These versions support the bulk endpoints but not the metric_type
+        filter, so the run continues with performance metrics limited to KPI.
+        """
+        for version, major in (('V10.1.0.0', '101'), ('V10.4.0.0', '104')):
+            self.spl.bulk_perf_limited = False
+            with mock.patch.object(
+                    self.spl.client, 'get_uni_version',
+                    return_value=(version, major)):
+                self.spl._validate_configuration()
+            self.assertTrue(self.spl.bulk_perf_limited)
+
+        # Enabled metrics are downgraded to KPI only
+        self.helper.arg_mapping['select_array'] = 'array_all'
+        self.spl._set_enabled_metrics()
+        self.assertEqual('KPI', self.spl.enabled_metrics['array'])
+
+    def test_validate_configuration_supported_uni_version(self):
+        """Test _validate_configuration on Unisphere 10.5 and newer."""
+        for version, major in (('V10.5.0.0', '105'), ('X10.6.0.1', '106')):
+            self.spl.bulk_perf_limited = True
+            with mock.patch.object(
+                    self.spl.client, 'get_uni_version',
+                    return_value=(version, major)):
+                self.spl._validate_configuration()
+            self.assertFalse(self.spl.bulk_perf_limited)
 
     def test_validate_configuration_array_not_supported(self):
         """Test _validate_configuration with unsupported array (not V3+)."""
         with mock.patch.object(
-                self.spl.conn.common, 'get_v3_or_newer_array_list',
+                self.spl.client, 'get_v3_or_newer_array_list',
                 return_value=list()):
             self.assertRaises(EnvironmentError,
                               self.spl._validate_configuration)
@@ -133,20 +194,83 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_validate_configuration_array_not_performance_registered(self):
         """Test _validate_configuration with array not perf registered."""
         with mock.patch.object(
-                self.spl.perf, 'is_array_diagnostic_performance_registered',
+                self.spl.client,
+                'is_array_diagnostic_performance_registered',
                 return_value=False):
             self.assertRaises(EnvironmentError,
                               self.spl._validate_configuration)
 
-    def test_validate_configuration_timestamp_not_current(self):
-        """Test _validate_configuration with array not perf registered."""
-        time_now = int(time.time()) * 1000
-        ten_minutes_ago = time_now - (self.data.ONE_MINUTE * 10)
-        with mock.patch.object(
-                self.spl.perf, 'get_last_available_timestamp',
-                return_value=ten_minutes_ago):
-            self.assertRaises(EnvironmentError,
-                              self.spl._validate_configuration)
+    # ------------------------------------------------------------------ #
+    # is_new_timestamp / save_timestamp_checkpoint                       #
+    # ------------------------------------------------------------------ #
+
+    def _ckpt_key(self):
+        """Return the checkpoint key for the test PMaxSplunk instance."""
+        return 'last_perf_ts_{n}_{a}'.format(
+            n=self.spl.name, a=self.spl.array_id)
+
+    def test_is_new_timestamp_first_run_no_checkpoint(self):
+        """First run (no checkpoint stored) always proceeds with collection."""
+        should_collect, msg = self.spl.is_new_timestamp()
+        self.assertTrue(should_collect)
+        self.assertIsNone(msg)
+
+    def test_is_new_timestamp_returns_false_when_not_advanced(self):
+        """Skip when the checkpoint equals the current Unisphere timestamp.
+
+        Models the case where the Splunk scheduler fires again before
+        Unisphere has published a new 5-minute performance sample.
+        """
+        self.helper.save_check_point(self._ckpt_key(), self.spl.timestamp)
+        should_collect, msg = self.spl.is_new_timestamp()
+        self.assertFalse(should_collect)
+        self.assertIsNotNone(msg)
+        # Message must contain human-readable UTC timestamps, not raw integers.
+        expected_ts = self.spl._fmt_ts(self.spl.timestamp)
+        self.assertIn(expected_ts, msg)
+        self.assertIn('UTC', msg)
+        # Message must include actionable guidance about Unisphere settings.
+        self.assertIn('Settings > Performance > Data Collection', msg)
+
+    def test_is_new_timestamp_returns_true_when_timestamp_advances(self):
+        """Proceed when Unisphere has a timestamp newer than the checkpoint."""
+        self.helper.save_check_point(
+            self._ckpt_key(), self.spl.timestamp - 300000)
+        should_collect, msg = self.spl.is_new_timestamp()
+        self.assertTrue(should_collect)
+        self.assertIsNone(msg)
+
+    def test_save_timestamp_checkpoint_persists_value(self):
+        """save_timestamp_checkpoint writes current timestamp to the store."""
+        self.assertIsNone(self.helper.get_check_point(self._ckpt_key()))
+        self.spl.save_timestamp_checkpoint()
+        self.assertEqual(
+            int(self.helper.get_check_point(self._ckpt_key())),
+            self.spl.timestamp)
+
+    # ------------------------------------------------------------------ #
+    # _fmt_ts                                                             #
+    # ------------------------------------------------------------------ #
+
+    def test_fmt_ts_known_epoch(self):
+        """_fmt_ts converts a known millisecond epoch to a readable UTC string."""
+        # 2026-09-14 13:00:00 UTC  =  1789390800 seconds since epoch
+        # Verified: datetime.datetime(2026,9,14,13,0,0, tzinfo=timezone.utc).timestamp() == 1789390800
+        ts_ms = 1789390800 * 1000
+        result = PMaxSplunk._fmt_ts(ts_ms)
+        self.assertEqual(result, '2026-09-14 13:00:00 UTC')
+
+    def test_fmt_ts_contains_utc_suffix(self):
+        """_fmt_ts output always ends with ' UTC' so the timezone is unambiguous."""
+        result = PMaxSplunk._fmt_ts(self.spl.timestamp)
+        self.assertTrue(result.endswith(' UTC'))
+
+    def test_fmt_ts_format_matches_expected_pattern(self):
+        """_fmt_ts produces YYYY-MM-DD HH:MM:SS UTC (no sub-second precision)."""
+        import re as _re
+        result = PMaxSplunk._fmt_ts(self.spl.timestamp)
+        pattern = r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC$'
+        self.assertRegex(result, pattern)
 
     def test_merge_dicts(self):
         """Test _merge_dicts with key from key consistency check."""
@@ -336,7 +460,9 @@ class PowerMaxSplunkTest(testtools.TestCase):
             'reporting_level': 'Array', 'all_flash': True, 'disk_count': 16,
             'system_sized_property_srp_name': 'SRP_1',
             'system_sized_property_sized_fba_capacity_tb': 69,
-            'workload_detail_capable': True, 'storage_group_count': 5,
+            'array_wlp_details': False,
+            'array_wlp_message': 'No Array WLP data available',
+            'storage_group_count': 5,
             'migration_session_count': 0, 'dm_source': True, 'dm_target': True,
             'rdf_capable': True, 'array_performance_alert_alert_count': 4,
             'array_alert_alert_count': 6, 'health_overall': 100.0,
@@ -354,7 +480,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_slo_pro_data(self):
         """Test get_array_details no SLO provisioning data response."""
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_array', return_value=dict()):
+                self.spl.client, 'get_array_slo_info', return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
             array_response = json.loads(array_response)
@@ -366,7 +492,8 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_system_data(self):
         """Test get_array_details no system data response."""
         with mock.patch.object(
-                self.spl.conn.common, 'get_array', return_value=dict()):
+                self.spl.client, 'get_array_system_info',
+                return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
             array_response = json.loads(array_response)
@@ -376,21 +503,23 @@ class PowerMaxSplunkTest(testtools.TestCase):
             self.assertIsInstance(array_response['array_system_message'], str)
 
     def test_get_array_details_no_wlp_data(self):
-        """Test get_array_details no WLP data response."""
-        with mock.patch.object(
-                self.spl.conn.wlp, 'get_capabilities', return_value=dict()):
-            array_response = self.spl.get_array_details()
-            self.assertIsInstance(array_response, str)
-            array_response = json.loads(array_response)
-            self.assertIn('array_wlp_details', array_response.keys())
-            self.assertFalse(array_response['array_wlp_details'])
-            self.assertIn('array_wlp_message', array_response.keys())
-            self.assertIsInstance(array_response['array_wlp_message'], str)
+        """Test get_array_details no WLP data response.
+
+        WLP data is no longer retrieved from Unisphere, the add-on always
+        reports it as unavailable.
+        """
+        array_response = self.spl.get_array_details()
+        self.assertIsInstance(array_response, str)
+        array_response = json.loads(array_response)
+        self.assertIn('array_wlp_details', array_response.keys())
+        self.assertFalse(array_response['array_wlp_details'])
+        self.assertIn('array_wlp_message', array_response.keys())
+        self.assertIsInstance(array_response['array_wlp_message'], str)
 
     def test_get_array_details_no_migration_info_data(self):
         """Test get_array_details no migration info data response."""
         with mock.patch.object(
-                self.spl.conn.migration, 'get_migration_info',
+                self.spl.client, 'get_migration_info',
                 return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
@@ -404,7 +533,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_migration_capability_data(self):
         """Test get_array_details no migration capability data response."""
         with mock.patch.object(
-                self.spl.conn.migration, 'get_array_migration_capabilities',
+                self.spl.client, 'get_array_migration_capabilities',
                 return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
@@ -421,7 +550,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_replication_capability_data(self):
         """Test get_array_details no replication capability data response."""
         with mock.patch.object(
-                self.spl.conn.replication,
+                self.spl.client,
                 'get_array_replication_capabilities', return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
@@ -438,7 +567,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_health_data(self):
         """Test get_array_details no health data response."""
         with mock.patch.object(
-                self.spl.conn.system, 'get_system_health',
+                self.spl.client, 'get_system_health',
                 return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
@@ -451,7 +580,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_alert_data(self):
         """Test get_array_details no alert data response."""
         with mock.patch.object(
-                self.spl.conn.system, 'get_alert_summary',
+                self.spl.client, 'get_alert_summary',
                 return_value=dict()):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
@@ -464,7 +593,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_array_details_no_performance_data(self):
         """Test get_array_details no performance data response."""
         with mock.patch.object(
-                self.spl.perf, 'get_array_stats', return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             array_response = self.spl.get_array_details()
             self.assertIsInstance(array_response, str)
             array_response = json.loads(array_response)
@@ -496,7 +625,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         """Test get_srp_details no performance data available."""
         srp_id = self.data.srp_id_a
         with mock.patch.object(
-                self.spl.perf, 'get_storage_resource_pool_stats',
+                self.spl.client, 'get_srp_stats',
                 return_value=dict()):
             response = self.spl.get_srp_performance_info(srp_id=srp_id)
             self.assertIsInstance(response, str)
@@ -527,8 +656,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         """Test get_storage_group_details no performance data available."""
         storage_group = self.data.storage_group_a
         with mock.patch.object(
-                self.spl.perf, 'get_storage_group_stats',
-                return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_storage_group_details(
                 storage_group_id=storage_group)
             self.assertIsInstance(response, str)
@@ -556,7 +684,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_director_details_unknown_dir_type(self):
         """Test get_director_details with unknown director type."""
         dir_id = 'XX-XX'
-        self.assertRaises(exception.VolumeBackendAPIException,
+        self.assertRaises(UnisphereApiError,
                           self.spl.get_director_details,
                           director_id=dir_id)
 
@@ -564,8 +692,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         """Test get_director_details no performance data available."""
         dir_id = self.data.fe_director
         with mock.patch.object(
-                self.spl.perf, 'get_frontend_director_stats',
-                return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_director_details(
                 director_id=dir_id)
             self.assertIsInstance(response, str)
@@ -595,21 +722,35 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_port_details_invalid_port_type(self):
         """Test get_port_details with unknown port type."""
         port_key = {'directorId': 'XX-XX', 'portId': '1'}
-        self.assertRaises(exception.VolumeBackendAPIException,
+        self.assertRaises(UnisphereApiError,
                           self.spl.get_port_details, port_key=port_key)
 
-    def test_get_port_details_no_perf_data(self):
-        """Test get_port_details no performance data available."""
+    def test_get_port_details_legacy_fallback(self):
+        """Test get_port_details falls back to legacy per-port API when the
+        port is absent from the bulk response."""
         port_key = self.data.fe_port_key
-        with mock.patch.object(
-                self.spl.perf, 'get_frontend_port_stats',
-                return_value=dict()):
+        with mock.patch.object(self.spl, '_get_bulk_perf', return_value=None):
+            # Legacy API succeeds (fake session returns dummy_performance_response)
             response = self.spl.get_port_details(port_key=port_key)
             self.assertIsInstance(response, str)
             response = json.loads(response)
-            self.assertFalse(response['port_perf_details'])
-            self.assertIn('port_perf_message', response.keys())
-            self.assertIsInstance(response['port_perf_message'], str)
+            self.assertNotIn('port_perf_details', response)
+            self.assertIn('percent_busy', response)
+
+    def test_get_port_details_no_perf_data(self):
+        """Test get_port_details no performance data available when both bulk
+        and legacy APIs return no data."""
+        port_key = self.data.fe_port_key
+        with mock.patch.object(self.spl, '_get_bulk_perf', return_value=None):
+            with mock.patch.object(
+                    self.spl.client, 'get_fe_port_stats',
+                    side_effect=UnisphereApiError('Port not registered')):
+                response = self.spl.get_port_details(port_key=port_key)
+                self.assertIsInstance(response, str)
+                response = json.loads(response)
+                self.assertFalse(response['port_perf_details'])
+                self.assertIn('port_perf_message', response.keys())
+                self.assertIsInstance(response['port_perf_message'], str)
 
     def test_get_port_group_details_success(self):
         """Test get_port_group_details success."""
@@ -626,8 +767,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         """Test get_port_details no performance data available."""
         port_group = self.data.port_group_a
         with mock.patch.object(
-                self.spl.perf, 'get_port_group_stats',
-                return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_port_group_details(
                 port_group_id=port_group)
             self.assertIsInstance(response, str)
@@ -676,8 +816,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         host = self.data.host_a
         active_hosts = self.spl.get_active_host_set()
         with mock.patch.object(
-                self.spl.perf, 'get_host_stats',
-                return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_host_details(
                 host_id=host, active_host_set=active_hosts)
             self.assertIsInstance(response, str)
@@ -715,7 +854,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         initiator_id = self.data.dir_port_init_a
         active_inits = self.spl.get_active_initiator_set()
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_initiator',
+                self.spl.client, 'get_initiator',
                 return_value={'symmetrixPortKey': [self.data.fe_port_key],
                               'host': self.data.host_a}):
             response = self.spl.get_initiator_details(
@@ -728,7 +867,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         initiator_id = self.data.dir_port_init_a
         active_inits = dict()
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_initiator',
+                self.spl.client, 'get_initiator',
                 return_value={
                     'symmetrixPortKey': [self.data.fe_port_key],
                     'initiatorId': self.data.initiator_a,
@@ -749,7 +888,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         initiator_id = self.data.dir_port_init_a
         active_inits = dict()
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_initiator',
+                self.spl.client, 'get_initiator',
                 return_value={
                     'symmetrixPortKey': [self.data.fe_port_key],
                     'initiatorId': self.data.initiator_a}):
@@ -769,7 +908,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         initiator_id = self.data.dir_port_init_a
         active_inits = self.spl.get_active_initiator_set()
         with mock.patch.object(
-                self.spl.perf, 'get_initiator_stats', return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_initiator_details(
                 initiator_id=initiator_id, active_initiator_set=active_inits)
             self.assertIsInstance(response, str)
@@ -803,7 +942,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         mck_response.pop('hostId')
 
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_masking_view',
+                self.spl.client, 'get_masking_view',
                 return_value=mck_response):
             response = self.spl.get_masking_view_details(
                 masking_view_id=masking_view)
@@ -819,8 +958,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         """Test get_masking_view_details no performance data available."""
         masking_view = self.data.masking_view_a
         with mock.patch.object(
-                self.spl.perf, 'get_masking_view_stats',
-                return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_masking_view_details(
                 masking_view_id=masking_view)
             self.assertIsInstance(response, str)
@@ -835,7 +973,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         mck_response = deepcopy(self.data.get_masking_view_details)
         mck_response.pop('hostId')
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_masking_view',
+                self.spl.client, 'get_masking_view',
                 return_value=mck_response):
 
             response = self.spl.get_masking_view_connections(
@@ -867,7 +1005,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
             {'directorId': self.data.iscsi_director, 'portId': '1'},
             {'directorId': self.data.iscsi_director, 'portId': '2'}]
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_director_port_list',
+                self.spl.client, 'get_director_port_list',
                 return_value=mck_port_list):
             response = self.spl.get_ip_interface_list()
             self.assertIsInstance(response, list)
@@ -892,7 +1030,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         port_id = '1'
 
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_director_port',
+                self.spl.client, 'get_director_port',
                 return_value=mck_dir_port):
             response = self.spl.get_ip_interface_details(
                 director_id=director_id, port_id=port_id,
@@ -914,7 +1052,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         port_id = '1'
 
         with mock.patch.object(
-                self.spl.perf, 'get_ip_interface_stats', return_value=dict()):
+                self.spl.client, 'get_ip_interface_stats', return_value=dict()):
             response = self.spl.get_ip_interface_details(
                 director_id=director_id, port_id=port_id,
                 interface_id=interface_id)
@@ -925,37 +1063,37 @@ class PowerMaxSplunkTest(testtools.TestCase):
             self.assertIn('ip_interface_perf_message', response.keys())
             self.assertIsInstance(response['ip_interface_perf_message'], str)
 
-    def test_get_iscsi_target_list(self):
-        """Test get_iscsi_target_list."""
+    def test_get_endpoint_list(self):
+        """Test get_endpoint_list."""
         with mock.patch.object(
-                self.spl.conn.provisioning, 'get_port_list',
-                side_effect=self.spl.conn.provisioning.get_port_list) as mck_g:
-            response = self.spl.get_iscsi_target_list()
+                self.spl.client, 'get_port_list',
+                side_effect=self.spl.client.get_port_list) as mck_g:
+            response = self.spl.get_endpoint_list()
             mck_g.assert_called_once_with(
                 filters={'iscsi_target': True})
             self.assertEqual([self.data.iscsi_port_key], response)
 
-    def test_get_iscsi_target_details_success(self):
-        """Test get_iscsi_target_details."""
+    def test_get_endpoint_details_success(self):
+        """Test get_endpoint_details."""
         port_key = self.data.iscsi_port_key
-        response = self.spl.get_iscsi_target_details(port_key=port_key)
+        response = self.spl.get_endpoint_details(port_key=port_key)
         self.assertIsInstance(response, str)
         response = json.loads(response)
         self.assertEqual(self.data.iscsi_target_iqn_a,
                          response.get('identifier'))
 
-    def test_get_iscsi_target_details_no_performance_data(self):
-        """Test get_iscsi_target_details no performance data available."""
+    def test_get_endpoint_details_no_performance_data(self):
+        """Test get_endpoint_details no performance data available."""
         port_key = self.data.iscsi_port_key
         with mock.patch.object(
-                self.spl.perf, 'get_iscsi_target_stats', return_value=dict()):
-            response = self.spl.get_iscsi_target_details(port_key=port_key)
+                self.spl.client, 'get_endpoint_stats', return_value=dict()):
+            response = self.spl.get_endpoint_details(port_key=port_key)
             self.assertIsInstance(response, str)
             response = json.loads(response)
-            self.assertIn('iscsi_tgt_perf_details', response.keys())
-            self.assertFalse(response['iscsi_tgt_perf_details'])
-            self.assertIn('iscsi_tgt_perf_message', response.keys())
-            self.assertIsInstance(response['iscsi_tgt_perf_message'], str)
+            self.assertIn('endpoint_perf_details', response.keys())
+            self.assertFalse(response['endpoint_perf_details'])
+            self.assertIn('endpoint_perf_message', response.keys())
+            self.assertIsInstance(response['endpoint_perf_message'], str)
 
     def test_get_rdf_group_map_success(self):
         """Test get_rdf_group_map success for both RDF/A & RDF/S"""
@@ -977,8 +1115,8 @@ class PowerMaxSplunkTest(testtools.TestCase):
             '3': {'label': 'label_3', 'sync_perf': False, 'async_perf': False},
             '4': {'label': 'label_4', 'sync_perf': False, 'async_perf': False}}
         with mock.patch.object(
-                self.spl.perf, 'get_rdfs_keys',
-                side_effect=exception.ResourceNotFoundException):
+                self.spl.client, 'get_rdfs_keys',
+                side_effect=UnisphereNotFoundError('not found')):
             response = self.spl.get_rdf_group_map()
             self.assertIsInstance(response, dict)
             self.assertEqual(ref_response, response)
@@ -991,8 +1129,8 @@ class PowerMaxSplunkTest(testtools.TestCase):
             '3': {'label': 'label_3', 'sync_perf': True, 'async_perf': False},
             '4': {'label': 'label_4', 'sync_perf': True, 'async_perf': False}}
         with mock.patch.object(
-                self.spl.perf, 'get_rdfa_keys',
-                side_effect=exception.ResourceNotFoundException):
+                self.spl.client, 'get_rdfa_keys',
+                side_effect=UnisphereNotFoundError('not found')):
             response = self.spl.get_rdf_group_map()
             self.assertIsInstance(response, dict)
             self.assertEqual(ref_response, response)
@@ -1027,7 +1165,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         rdf_group = '1'
 
         with mock.patch.object(
-                self.spl.perf, 'get_rdfa_stats', return_value=dict()):
+                self.spl, '_get_bulk_perf', return_value=None):
             response = self.spl.get_rdf_group_details(
                 rdf_group_number=rdf_group, rdf_group_map=rdf_map)
             self.assertIsInstance(response, str)
@@ -1083,7 +1221,7 @@ class PowerMaxSplunkTest(testtools.TestCase):
         mock_response = self.data.get_snapshot_policy_details
         mock_response.pop('provider_name')
         with mock.patch.object(
-                self.spl.conn.snapshot_policy, 'get_snapshot_policy',
+                self.spl.client, 'get_snapshot_policy',
                 return_value=mock_response):
             response = self.spl.get_snapshot_policy_details(
                 snap_policy_name=policy_name)
@@ -1134,10 +1272,10 @@ class PowerMaxSplunkTest(testtools.TestCase):
     def test_get_audit_log_record_details_no_username(self):
         """Test get_audit_log_record_details."""
         record_id = '10000'
-        mock_response = self.data.get_audit_log
-        mock_response['objectList'][0].pop('username')
+        mock_response = deepcopy(self.data.get_audit_log)
+        mock_response.pop('username')
         with mock.patch.object(
-                self.spl.conn.system, 'get_audit_log_record',
+                self.spl.client, 'get_audit_log_record',
                 return_value=mock_response):
             response = self.spl.get_audit_log_record_details(
                 record_id=record_id)

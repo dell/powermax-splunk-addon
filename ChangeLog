@@ -1,3 +1,12 @@
+PowerMax for Splunk 8.0  - September 2026
+============================================
+- Remove PyU4V library dependency; TA now communicates with the Unisphere REST API directly
+- Migrate performance data collection to bulk Unisphere REST API; collection time reduced by ~80%
+- Add SSL Configuration guide; SSL Verification setting added as a first-class data input field
+- Add comprehensive performance metrics reference documentation
+- Rename 'iSCSI Target' category to 'Endpoint'; reporting_level in all events is now 'Endpoint'
+- Update bundled libraries to latest versions; raise minimum Python requirement to 3.13
+
 PowerMax for Splunk 7.0  - October 2025
 ============================================
 - Update PyU4V library to 10.3

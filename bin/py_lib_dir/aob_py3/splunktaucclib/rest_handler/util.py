@@ -1,11 +1,11 @@
 #
-# Copyright 2021 Splunk Inc.
+# Copyright 2026 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -26,18 +26,31 @@ try:
 except Exception:
     print("Some functions will not be available outside of a splunk hosted process")
 
-try:
-    from splunktalib.common import util
-except Exception:
-    print('Python Lib for Splunk add-on "splunktalib" is required')
-    raise BaseException()
-
 __all__ = [
     "get_base_app_name",
     "remove_http_proxy_env_vars",
     "makeConfItem",
     "getBaseAppName",
 ]
+
+
+def get_appname_from_path(absolute_path):
+    absolute_path = os.path.normpath(absolute_path)
+    parts = absolute_path.split(os.path.sep)
+    parts.reverse()
+    for key in ("apps", "slave-apps", "master-apps"):
+        try:
+            idx = parts.index(key)
+        except ValueError:
+            continue
+        else:
+            try:
+                if parts[idx + 1] == "etc":
+                    return parts[idx - 1]
+            except IndexError:
+                pass
+            continue
+    return "-"
 
 
 def getBaseAppName():
@@ -82,7 +95,7 @@ def get_base_app_name():
     absolute_path = os.path.normpath(main_name)
     parts = absolute_path.split(os.path.sep)
     parts.reverse()
-    for key in ("apps", "slave-apps", "master-apps"):
+    for key in ("apps", "peer-apps", "manager-apps"):
         try:
             idx = parts.index(key)
             if parts[idx + 1] == "etc":

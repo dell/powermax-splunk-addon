@@ -1,11 +1,11 @@
 #
-# Copyright 2021 Splunk Inc.
+# Copyright 2026 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -93,7 +93,19 @@ class RestCredentials:
 
     # Changed password constant to six '*' to make it consistent with solnlib password constant
     PASSWORD = "******"
+    # Legacy placeholder used by older TAs (8 asterisks) - kept for backwards compatibility
+    LEGACY_PASSWORD = "********"
     EMPTY_VALUE = ""
+
+    @classmethod
+    def is_placeholder(cls, value: str) -> bool:
+        """
+        Check if value is a password placeholder (current or legacy format).
+
+        This handles backwards compatibility with older TAs that used an 8-character
+        placeholder ('********') instead of the current 6-character one ('******').
+        """
+        return value in (cls.PASSWORD, cls.LEGACY_PASSWORD)
 
     def __init__(self, splunkd_uri, session_key, endpoint):
         self._splunkd_uri = splunkd_uri
@@ -144,13 +156,16 @@ class RestCredentials:
             return
         for field_name in encrypted_field_names:
             if field_name in data and data[field_name]:
-                if data[field_name] != self.PASSWORD:
+                if not self.is_placeholder(data[field_name]):
                     # if the field in data and not empty and it's not '*******', encrypted it
                     encrypting[field_name] = data[field_name]
                     data[field_name] = self.PASSWORD
                 else:
                     # if the field value is '******', keep the original value
-                    original_clear_password = self._get(name)
+                    try:
+                        original_clear_password = self._get(name)
+                    except CredentialNotExistException:
+                        original_clear_password = None
                     if original_clear_password and original_clear_password.get(
                         field_name
                     ):
@@ -163,7 +178,10 @@ class RestCredentials:
             else:
                 # field not in data
                 # if the optional encrypted field is not passed, keep original if it exist
-                original_clear_password = self._get(name)
+                try:
+                    original_clear_password = self._get(name)
+                except CredentialNotExistException:
+                    original_clear_password = None
                 if original_clear_password and original_clear_password.get(field_name):
                     encrypting[field_name] = original_clear_password[field_name]
                     data[field_name] = self.PASSWORD
@@ -192,7 +210,7 @@ class RestCredentials:
             # password exist for the entity
             for field_name in encrypted_field_names:
                 if field_name in data and data[field_name]:
-                    if data[field_name] != self.PASSWORD:
+                    if not self.is_placeholder(data[field_name]):
                         # if the field exist in data and not equals to '*******'
                         # add to dict to be encrypted, else treat it as unchanged
                         encrypting[field_name] = data[field_name]
@@ -210,7 +228,7 @@ class RestCredentials:
             # password does not exist for the entity
             for field_name in encrypted_field_names:
                 if field_name in data and data[field_name]:
-                    if data[field_name] != self.PASSWORD:
+                    if not self.is_placeholder(data[field_name]):
                         # if the field exist in data and not equals to '*******'
                         # add to dict to be encrypted
                         encrypting[field_name] = data[field_name]
@@ -289,9 +307,7 @@ class RestCredentials:
             host=self._splunkd_info.hostname,
             port=self._splunkd_info.port,
         )
-
-        all_passwords = credential_manager._get_all_passwords()
-        # filter by realm
+        all_passwords = credential_manager.get_clear_passwords_in_realm()
         realm_passwords = [x for x in all_passwords if x["realm"] == self._realm]
         return self._merge_passwords(data, realm_passwords)
 
@@ -328,7 +344,7 @@ class RestCredentials:
             for k, v in clear_password.items():
                 # make sure key exist in model content
                 if k in existed_model["content"]:
-                    if existed_model["content"][k] == self.PASSWORD:
+                    if self.is_placeholder(existed_model["content"][k]):
                         # set existing as raw value
                         existed_model["content"][k] = v
                     elif existed_model["content"][k] == "":
@@ -391,10 +407,7 @@ class RestCredentials:
     def _get(self, name):
         context = RestCredentialsContext(self._endpoint, name)
         mgr = self._get_manager(context)
-        try:
-            string = mgr.get_password(user=context.username())
-        except CredentialNotExistException:
-            return None
+        string = mgr.get_password(user=context.username())
         return context.load(string)
 
     def _filter(self, name, data, encrypted_data):
@@ -409,7 +422,7 @@ class RestCredentials:
             if field.name not in data:
                 # ignore un-posted fields
                 continue
-            if data[field.name] == self.PASSWORD:
+            if self.is_placeholder(data[field.name]):
                 # ignore already-encrypted fields
                 continue
             if data[field.name] != self.EMPTY_VALUE:

@@ -1,5 +1,5 @@
 #
-# Copyright 2024 Splunk Inc.
+# Copyright 2025 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
 """This module proxy all REST call to splunklib SDK, it handles proxy, certs
 etc in this centralized location.
 
@@ -23,16 +22,20 @@ calling splunklib SDK directly in business logic code.
 
 import logging
 import os
+import sys
 import traceback
+import solnlib
+
 from io import BytesIO
 from urllib.parse import quote
-
+from urllib3.util.retry import Retry
 from splunklib import binding, client
 
 from .net_utils import validate_scheme_host_port
 from .splunkenv import get_splunkd_access_info
 
 __all__ = ["SplunkRestClient"]
+MAX_REQUEST_RETRIES = 5
 
 
 def _get_proxy_info(context):
@@ -67,6 +70,8 @@ def _request_handler(context):
         'cert_file': string
         'pool_connections', int,
         'pool_maxsize', int,
+        'max_retries': int,
+        'retry_status_codes': list,
         }
     :type content: dict
     """
@@ -88,24 +93,42 @@ def _request_handler(context):
     verify = context.get("verify", False)
 
     if context.get("key_file") and context.get("cert_file"):
-        # cert = ('/path/client.cert', '/path/client.key')
-        cert = context["key_file"], context["cert_file"]
+        # cert: if tuple, ('cert', 'key') pair as per requests library
+        cert = context["cert_file"], context["key_file"]
     elif context.get("cert_file"):
         cert = context["cert_file"]
+    elif context.get("cert"):
+        # as the solnlib uses requests, we need to have a check for 'cert' key as well
+        cert = context["cert"]
     else:
         cert = None
 
-    if context.get("pool_connections", 0):
-        logging.info("Use HTTP connection pooling")
-        session = requests.Session()
-        adapter = requests.adapters.HTTPAdapter(
-            pool_connections=context.get("pool_connections", 10),
-            pool_maxsize=context.get("pool_maxsize", 10),
+    def adapter():
+        retries = Retry(
+            total=context.get("max_retries", MAX_REQUEST_RETRIES),
+            backoff_factor=0.3,
+            status_forcelist=context.get("retry_status_codes", [500, 502, 503, 504]),
+            allowed_methods=["GET", "POST", "PUT", "DELETE"],
+            raise_on_status=False,
         )
-        session.mount("https://", adapter)
-        req_func = session.request
-    else:
-        req_func = requests.request
+
+        adapter_args = {
+            "max_retries": retries,
+        }
+
+        # By default, pool_connections and pool_maxsize are set to 10 in urllib3
+        if "pool_connections" in context:
+            adapter_args["pool_connections"] = context["pool_connections"]
+        if "pool_maxsize" in context:
+            adapter_args["pool_maxsize"] = context["pool_maxsize"]
+
+        return requests.adapters.HTTPAdapter(**adapter_args)
+
+    session = requests.Session()
+    session.mount("http://", adapter())
+    session.mount("https://", adapter())
+
+    req_func = session.request
 
     def request(url, message, **kwargs):
         """
@@ -121,7 +144,7 @@ def _request_handler(context):
 
         body = message.get("body")
         headers = {
-            "User-Agent": "curl",
+            "User-Agent": f"solnlib/{solnlib.__version__} rest-client {sys.platform}",
             "Accept": "*/*",
             "Connection": "Keep-Alive",
         }
@@ -206,7 +229,7 @@ class SplunkRestClient(client.Service):
         """
         # Only do splunkd URI discovery in SPLUNK env (SPLUNK_HOME is set).
         if not all([scheme, host, port]) and os.environ.get("SPLUNK_HOME"):
-            scheme, host, port = get_splunkd_access_info()
+            scheme, host, port = get_splunkd_access_info(session_key)
         if os.environ.get("SPLUNK_HOME") is None:
             if not all([scheme, host, port]):
                 raise ValueError(
