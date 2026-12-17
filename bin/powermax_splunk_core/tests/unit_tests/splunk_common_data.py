@@ -20,8 +20,13 @@ import time
 class CommonData(object):
     """Common data."""
     # Version info
-    U4P_VERSION = '100'
-    SERVER_VERSION = {'version': 'V10.0.0.0'}
+    U4P_VERSION = '105'
+    SERVER_VERSION = {'version': 'V10.5.0.0'}
+    # Unisphere version which supports bulk endpoints but not the
+    # metric_type filter, performance metrics are limited to KPI only.
+    SERVER_VERSION_KPI_ONLY = {'version': 'V10.4.0.0'}
+    # Unisphere version below the supported minimum
+    SERVER_VERSION_UNSUPPORTED = {'version': 'V10.0.0.0'}
 
     # Splunk Input Configuration
     U4P_IP_ADDRESS = '8.8.8.8'
@@ -70,7 +75,7 @@ class CommonData(object):
     SELECT_HOST_METRICS = 'HostMBWrites, MBs'
     SELECT_INIT_METRICS = 'ReadResponseTime, Reads'
     SELECT_MV_METRICS = 'ResponseTime, WriteResponseTime'
-    SELECT_ISCSI_TGT_METRICS = 'PacketCount, Reads'
+    SELECT_ENDPOINT_METRICS = 'PacketCount, Reads'
     SELECT_IP_INTERFACE_METRICS = 'Reads, ResponseTime'
     SELECT_RDFS_METRICS = 'BEMBReads, BEMBTransferred'
     SELECT_RDFA_METRICS = 'AvgCycleSize, AvgCycleTime'
@@ -314,9 +319,12 @@ class CommonData(object):
     get_audit_log_list = {'maxPageSize': 1000, 'count': 2, 'resultList': {
         'result': [{'record_id': 10000}, {'record_id': 10001}]}}
 
-    get_audit_log = {'objectList': [{
+    # A single audit log record is returned flat, not wrapped in objectList
+    get_audit_log = {
         'message': 'Processing started  ', 'entry_date': int(time.time()),
-        'record_id': 298011, 'username': 'X:SPLUNK-1\\test_user'}]}
+        'record_id': 298011, 'username': 'X:SPLUNK-1\\test_user',
+        'entry_date_string': 'Mon Aug 24 2026 08:58:47',
+        'activity_id': '', 'audit_class': 'Security'}
 
     # >>> WLP level calls
     get_array_wlp_capabilities = {
@@ -406,11 +414,11 @@ class CommonData(object):
         {'initiatorId': initiator_b, 'firstAvailableDate': TIMESTAMP,
          'lastAvailableDate': TIMESTAMP}]}
 
-    # iSCSI Target
-    get_iscsi_target_keys = {'iSCSITargetInfo': [
-        {'iscsiTargetId': iscsi_target_iqn_a, 'firstAvailableDate': TIMESTAMP,
+    # Endpoint
+    get_endpoint_keys = {'endpointInfo': [
+        {'endpointId': iscsi_target_iqn_a, 'firstAvailableDate': TIMESTAMP,
          'lastAvailableDate': TIMESTAMP},
-        {'iscsiTargetId': iscsi_target_iqn_b, 'firstAvailableDate': TIMESTAMP,
+        {'endpointId': iscsi_target_iqn_b, 'firstAvailableDate': TIMESTAMP,
          'lastAvailableDate': TIMESTAMP}]}
 
     # RDFA Group
@@ -426,3 +434,59 @@ class CommonData(object):
          'lastAvailableDate': TIMESTAMP},
         {'raGroupId': '4', 'firstAvailableDate': TIMESTAMP,
          'lastAvailableDate': TIMESTAMP}]}
+
+    # SRP
+    get_srp_keys = {'srpInfo': [
+        {'srpId': srp_id_a, 'firstAvailableDate': TIMESTAMP,
+         'lastAvailableDate': TIMESTAMP},
+        {'srpId': srp_id_b, 'firstAvailableDate': TIMESTAMP,
+         'lastAvailableDate': TIMESTAMP}]}
+
+    # >>> Enhanced bulk API performance responses
+    # Instance IDs returned by the bulk performance endpoint for each
+    # category, these match the IDs used by the add-on when merging
+    # performance data with configuration data.
+    BULK_PERFORMANCE_IDS = {
+        'Array': [U4P_POWERMAX_ID_A],
+        'SRP': [srp_id_a, srp_id_b],
+        'StorageGroup': [storage_group_a, storage_group_b],
+        'FEDirector': [fe_director, iscsi_director],
+        'BEDirector': [be_director],
+        'RDFDirector': [rdf_director],
+        'IMDirector': [im_director],
+        'EDSDirector': [eds_director],
+        'EMDirector': [],
+        'FEPort': [dir_port_a, '{}:{}'.format(iscsi_director, '1')],
+        'BEPort': ['{}:{}'.format(be_director, '1')],
+        'RDFPort': ['{}:{}'.format(rdf_director, '1')],
+        'PortGroup': [port_group_a, port_group_b],
+        'Host': [host_a, host_b],
+        'Initiator': [initiator_a, initiator_b],
+        'MaskingView': [masking_view_a, masking_view_b],
+        'RDFS': ['1', '2', '3', '4'],
+        'RDFA': ['1', '2', '3', '4'],
+        'IPInterface': [],
+        'Endpoint': [],
+    }
+
+    # Metrics returned per instance by the bulk performance endpoint. The
+    # bulk endpoint always includes a timestamp alongside the metrics.
+    bulk_performance_metrics = {
+        'PercentBusy': 0.027849833, 'timestamp': TIMESTAMP}
+
+    @classmethod
+    def get_bulk_performance_response(cls, category):
+        """Build a bulk performance response for a category.
+
+        :param category: Unisphere performance category -- str
+        :returns: bulk performance response -- dict
+        """
+        return {
+            'id': category,
+            'resource_type': 'performance-categories',
+            'system': cls.U4P_POWERMAX_ID_A,
+            'metric_instances': [
+                {'id': instance_id,
+                 'metrics': [dict(cls.bulk_performance_metrics)]}
+                for instance_id in cls.BULK_PERFORMANCE_IDS.get(
+                    category, list())]}

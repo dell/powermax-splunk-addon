@@ -281,11 +281,11 @@ class TestBaseTestCase(testtools.TestCase):
             map_key = None
             if reporting_level == 'IP Interface':
                 map_key = pc.IP_INTERFACE
-            elif reporting_level == 'iSCSI Target':
-                map_key = pc.ISCSI_TARGET
+            elif reporting_level == 'Endpoint':
+                map_key = pc.ENDPOINT
 
             tgt_level = 'IP Interface' if (
-                map_key == pc.IP_INTERFACE) else 'iSCSI Target'
+                map_key == pc.IP_INTERFACE) else 'Endpoint'
             self.assertEqual(tgt_level, reporting_level)
 
             metrics = self.load_metrics(map_key, metric_type)

@@ -60,27 +60,41 @@ Unisphere Config
 
 .. image:: images/di-unisphere_config.png
 
-+--------------+--------------+-----------------------------------------------+
-| **Input**    | **Default**  | **Description**                               |
-+--------------+--------------+-----------------------------------------------+
-| | Unisphere  | ``None``     | Unisphere IP address or hostname.             |
-| | IP Address |              |                                               |
-+--------------+--------------+-----------------------------------------------+
-| | Unisphere  | ``8443``     | Unisphere port.                               |
-| | Port       |              |                                               |
-+--------------+--------------+-----------------------------------------------+
-| | Unisphere  | ``None``     | Unisphere username.                           |
-| | Username   |              |                                               |
-+--------------+--------------+-----------------------------------------------+
-| | Unisphere  | ``None``     | Unisphere password.                           |
-| | Password   |              |                                               |
-+--------------+--------------+-----------------------------------------------+
-| Array ID     | ``None``     | The 12-digit numerical PowerMax ID.           |
-+--------------+--------------+-----------------------------------------------+
-| | REST       | ``60``       | | The amount of time Splunk will wait for a   |
-| | Request    |              | | response from Unisphere for any given call  |
-| | Timeout    |              | | before timing out and logging an error.     |
-+--------------+--------------+-----------------------------------------------+
++-------------------+--------------+------------------------------------------+
+| **Input**         | **Default**  | **Description**                          |
++-------------------+--------------+------------------------------------------+
+| | Unisphere       | ``None``     | Unisphere IP address or hostname.        |
+| | IP Address      |              |                                          |
++-------------------+--------------+------------------------------------------+
+| | Unisphere Port  | ``8443``     | Unisphere port.                          |
++-------------------+--------------+------------------------------------------+
+| | Unisphere       | ``None``     | Unisphere username.                      |
+| | Username        |              |                                          |
++-------------------+--------------+------------------------------------------+
+| | Unisphere       | ``None``     | Unisphere password.                      |
+| | Password        |              |                                          |
++-------------------+--------------+------------------------------------------+
+| Array ID          | ``None``     | The 12-digit numerical PowerMax ID.      |
++-------------------+--------------+------------------------------------------+
+| | SSL             | ``Enabled``  | | Enable or disable verification of the  |
+| | Verification    |              | | Unisphere server SSL certificate.      |
+| |                 |              | | Select ``Disabled`` only for lab or    |
+| |                 |              | | test environments. See                 |
+| |                 |              | | :doc:`ssl_configuration` for details.  |
++-------------------+--------------+------------------------------------------+
+| | CA Certificate  | *(blank)*    | | Optional. Absolute path on the Splunk  |
+| | Path            |              | | server to a PEM file containing the CA |
+| |                 |              | | certificate that signed the Unisphere  |
+| |                 |              | | server certificate. Leave blank to use |
+| |                 |              | | the TA's built-in CA bundle. Use this  |
+| |                 |              | | field for self-signed or private CA    |
+| |                 |              | | certificates. Only active when SSL     |
+| |                 |              | | Verification is ``Enabled``.           |
++-------------------+--------------+------------------------------------------+
+| | REST Request    | ``60``       | | The amount of time Splunk will wait    |
+| | Timeout         |              | | for a response from Unisphere for any  |
+| |                 |              | | given call before timing out.          |
++-------------------+--------------+------------------------------------------+
 
 
 Metrics Collection Configuration
@@ -166,16 +180,16 @@ Metrics Collection Configuration
 | | PG Custom     | ``None``     | | Comma separated list of PG metrics if    |
 | | Metrics       |              | | custom metrics selected.                 |
 +-----------------+--------------+--------------------------------------------+
-| iSCSI           | ``Off``      | | Collect all/kpi/custom iSCSI level       |
-|                 |              | | metrics or disable entirely.             |
+| | Endpoint &    | ``Off``      | | Collect all/kpi/custom Endpoint &        |
+| | IP Interface  |              | | IP Interface metrics or disable.         |
 +-----------------+--------------+--------------------------------------------+
 | | IP Interface  | ``None``     | | Comma separated list of IP Interface     |
-| | Metrics       |              | | metrics if custom iSCSI metrics          |
-|                 |              | | selected.                                |
+| | Metrics       |              | | metrics if custom metrics selected.      |
+|                 |              |                                            |
 +-----------------+--------------+--------------------------------------------+
-| | iSCSI Target  | ``None``     | | Comma separated list of iSCSI Target     |
-| | Metrics       |              | | metrics if custom iSCSI metrics          |
-|                 |              | | selected.                                |
+| | Endpoint      | ``None``     | | Comma separated list of Endpoint         |
+| | Metrics       |              | | metrics if custom metrics selected.      |
+|                 |              |                                            |
 +-----------------+--------------+--------------------------------------------+
 | Host            | ``Off``      | | Collect all/kpi/custom Host level        |
 |                 |              | | metrics or disable entirely.             |

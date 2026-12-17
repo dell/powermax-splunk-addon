@@ -1,39 +1,32 @@
 Overview
 ========
 
-About the PowerMax for Splunk Add-on and App
---------------------------------------------
-PowerMax for Splunk provides Splunk users with a backend Technology Add-on (TA)
-and frontend app to simplify interaction with Splunk Enterprise environments.
-
+About the PowerMax for Splunk Add-on
+------------------------------------
 The Splunk Technology Add-on for PowerMax allows a Splunk Enterprise
 administrator to collect inventory, performance information, alert, and audit
-log information from VMAX/PowerMax storage arrays. The TA is a wrapper
-around the opensource library PyU4V_, providing programmatic access to the
-Unisphere for PowerMax REST API.  You can directly analyse data use it as a
-contextual data feed to correlate with other operational or security data in
-Splunk Enterprise.
+log information from VMAX/PowerMax storage arrays. The TA communicates
+directly with the Unisphere for PowerMax REST API. You can directly analyse
+data or use it as a contextual data feed to correlate with other operational or
+security data in Splunk Enterprise.
 
-The Splunk App for Dell EMC PowerMax allows a Splunk Enterprise administrator
-to data from PowerMax arrays through the TA and present them in pre-built
-dashboards, tables, and time charts for in-depth analysis.
-
-The TA and App can be downloaded from the links below:
+The TA can be downloaded from Splunk Base:
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise`_
-- `Dell EMC PowerMax App for Splunk Enterprise`_
 
-From the PowerMax for Splunk 3.x release code for both the TA and app will be
-actively managed and maintained from the public Dell GitHub repo. The source
-for both code can be viewed and downloaded from the links below:
+The TA source code is maintained on the public Dell GitHub repo:
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise source`_
-- `Dell EMC PowerMax App for Splunk Enterprise source`_
 
 
-What's New in PowerMax for Splunk
----------------------------------------
-- Update PyU4V to latest version
+What's New in PowerMax for Splunk 8.0
+--------------------------------------
+- Removed PyU4V dependency; TA now communicates with the Unisphere REST API directly
+- Migrated performance data collection to bulk Unisphere REST API; collection time reduced by ~80%
+- Added SSL Verification as a first-class data input field
+- Renamed ``iSCSI Target`` category to ``Endpoint`` to reflect updated Unisphere terminology
+- Added ``IP Interface`` as a new metric category
+- Updated bundled libraries to latest versions; minimum Python raised to 3.13
 
 Contact
 -------
@@ -72,8 +65,5 @@ Working Hours - Ireland (GMT+00:00):
 
 .. URL LINKS
 
-.. _PyU4V: https://github.com/dell/PyU4V
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise`: https://splunkbase.splunk.com/app/3416/
-.. _`Dell EMC PowerMax App for Splunk Enterprise`: https://splunkbase.splunk.com/app/3467/
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise source`: https://github.com/dell/powermax-splunk-addon
-.. _`Dell EMC PowerMax App for Splunk Enterprise source`: https://github.com/dell/powermax-splunk-app

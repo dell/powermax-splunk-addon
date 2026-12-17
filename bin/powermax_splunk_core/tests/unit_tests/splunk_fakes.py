@@ -21,6 +21,8 @@ from unittest import mock
 
 from . import splunk_common_data
 
+from bin.powermax_splunk_core.driver import unisphere_client
+
 scd = splunk_common_data.CommonData()
 
 
@@ -58,6 +60,11 @@ class FakeRequestsSession(object):
 
     def __init__(self):
         """__init__."""
+        self.auth = None
+        self.verify = None
+        self.proxies = None
+        self.headers = dict()
+        self.requests = list()
 
     def request(self, method, url, params=None, data=None, timeout=None): # NOQA
         """Fake REST request response object handler.
@@ -73,6 +80,14 @@ class FakeRequestsSession(object):
         status_code = 200
         raw_reason = None
         text = None
+
+        self.requests.append({
+            'method': method, 'url': url, 'params': params, 'data': data})
+
+        # Enhanced bulk API is served from /univmax/rest
+        if '/univmax/rest/' in url:
+            status_code, return_object = self._enhanced_call(url)
+            return FakeResponse(status_code, return_object, raw_reason, text)
 
         url_components = list(filter(None, url.split('/')))
         uri = url_components[url_components.index('restapi') + 1:]
@@ -98,13 +113,32 @@ class FakeRequestsSession(object):
         elif rest_category == 'wlp':
             status_code, return_object = self._wlp_call(uri)
 
-        elif rest_category == 'migration':
+        elif rest_category in ('migration', 'mobility'):
             status_code, return_object = self._migration_call(uri)
 
         elif rest_category == 'replication':
             status_code, return_object = self._replication_call(uri)
 
         return FakeResponse(status_code, return_object, raw_reason, text)
+
+    @staticmethod
+    def _enhanced_call(url):
+        """Calls to the enhanced bulk API.
+
+        :param url: the target URL -- str
+        :returns: status code, response -- int, dict/None
+        """
+        path = url.split('/univmax/rest/')[-1].split('?')[0]
+        segments = list(filter(None, path.split('/')))
+
+        # /v1/systems/{id}/performance-categories/{category}
+        if 'performance-categories' in segments:
+            index = segments.index('performance-categories')
+            if len(segments) > index + 1:
+                category = segments[index + 1]
+                return 200, scd.get_bulk_performance_response(category)
+
+        return 200, None
 
     @staticmethod
     def _replication_call(uri):
@@ -361,15 +395,18 @@ class FakeRequestsSession(object):
                 return_object = deepcopy(scd.get_array_registration)
             if category == 'keys':
                 return_object = deepcopy(scd.get_array_keys)
+        elif performance_section == 'SRP':
+            if category == 'keys':
+                return_object = deepcopy(scd.get_srp_keys)
         elif performance_section == 'Host':
             if category == 'keys':
                 return_object = deepcopy(scd.get_host_keys)
         elif performance_section == 'Initiator':
             if category == 'keys':
                 return_object = deepcopy(scd.get_initiator_keys)
-        elif performance_section == 'ISCSITarget':
+        elif performance_section == 'Endpoint':
             if category == 'keys':
-                return_object = deepcopy(scd.get_iscsi_target_keys)
+                return_object = deepcopy(scd.get_endpoint_keys)
         elif performance_section == 'RDFA':
             if category == 'keys':
                 return_object = deepcopy(scd.get_rdfa_keys)
@@ -384,17 +421,33 @@ class FakeRequestsSession(object):
         """close session."""
 
 
+def fake_unisphere_session():
+    """Patch the Unisphere client REST session with a fake session.
+
+    :returns: mock patcher -- obj
+    """
+    return mock.patch.object(
+        unisphere_client.requests, 'Session',
+        return_value=FakeRequestsSession())
+
+
 class FakeSplunkHelper(object):
     """Fake Splunk Helper."""
 
     def __init__(self):
         self.log_level = 'TEST'
+        # In-memory checkpoint store (mirrors the KV-Store-backed one used in
+        # production) so tests can pre-seed or inspect checkpoint values.
+        self.checkpoints = dict()
         self.arg_mapping = {
+            'name': 'test_input_name',
             'u4v_ip_address': scd.U4P_IP_ADDRESS,
             'u4v_port': scd.U4P_PORT,
             'u4v_username': scd.U4P_USERNAME,
             'u4v_password': scd.U4P_PASSWORD,
             'u4v_vmax_id': scd.U4P_POWERMAX_ID_A,
+            'u4v_ssl_verify': 'true',
+            'u4v_ssl_ca_bundle': scd.U4P_SSL_CERT_LOC,
             'rest_request_timeout': scd.U4P_REST_TIMEOUT,
             'interval': scd.SPLUNK_INTERVAL,
             'select_array': scd.SELECT_ARRAY,
@@ -424,7 +477,7 @@ class FakeSplunkHelper(object):
             'select_be_port_metrics': scd.SELECT_BE_PORT_METRICS,
             'select_rdf_port_metrics': scd.SELECT_RDF_PORT_METRICS,
             'select_pg_metrics': scd.SELECT_PG_METRICS,
-            'select_iscsi_target_metrics': scd.SELECT_ISCSI_TGT_METRICS,
+            'select_iscsi_target_metrics': scd.SELECT_ENDPOINT_METRICS,
             'select_ip_interface_metrics': scd.SELECT_IP_INTERFACE_METRICS,
             'select_host_metrics': scd.SELECT_HOST_METRICS,
             'select_initiator_metrics': scd.SELECT_INIT_METRICS,
@@ -439,6 +492,22 @@ class FakeSplunkHelper(object):
         :returns: helper arg -- str/int/bool/list
         """
         return self.arg_mapping.get(input_str)
+
+    def get_check_point(self, key):
+        """Return a previously saved checkpoint value, or None.
+
+        :param key: checkpoint key -- str
+        :returns: checkpoint value or None
+        """
+        return self.checkpoints.get(key)
+
+    def save_check_point(self, key, value):
+        """Persist a checkpoint value.
+
+        :param key: checkpoint key -- str
+        :param value: value to store -- any JSON-serialisable type
+        """
+        self.checkpoints[key] = value
 
     def set_log_level(self, level):
         """Set log level.

@@ -1,11 +1,11 @@
 #
-# Copyright 2021 Splunk Inc.
+# Copyright 2026 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-# http://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -26,8 +26,8 @@ import time
 import traceback
 from urllib.parse import quote
 
-from splunktalib.common import util as sc_util
-from splunktalib.rest import code_to_msg, splunkd_request
+from solnlib.utils import is_true
+from splunktaucclib.legacy.rest import code_to_msg, splunkd_request
 
 import splunktaucclib.common.log as stulog
 from splunktaucclib.common import UCCException
@@ -328,7 +328,7 @@ class Config:
         try:
             field_type = field_type.lower()
             if field_type == "bool":
-                return True if sc_util.is_true(fval) else False
+                return True if is_true(fval) else False
             elif field_type == "int":
                 return int(fval)
             elif field_type == "json":

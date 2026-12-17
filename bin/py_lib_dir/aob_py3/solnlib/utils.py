@@ -1,5 +1,5 @@
 #
-# Copyright 2024 Splunk Inc.
+# Copyright 2025 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
 """Common utilities."""
 
 import datetime
@@ -23,7 +22,7 @@ import signal
 import time
 import traceback
 from functools import wraps
-from typing import Any, Callable, List, Tuple, Union
+from typing import Any, Callable, Union
 from urllib import parse as urlparse
 
 __all__ = [
@@ -129,7 +128,7 @@ def retry(
     retries: int = 3,
     reraise: bool = True,
     default_return: Any = None,
-    exceptions: List = None,
+    exceptions: list = None,
 ):
     """A decorator to run function with max `retries` times if there is
     exception.
@@ -176,7 +175,7 @@ def retry(
     return do_retry
 
 
-def extract_http_scheme_host_port(http_url: str) -> Tuple:
+def extract_http_scheme_host_port(http_url: str) -> tuple:
     """Extract scheme, host and port from a HTTP URL.
 
     Arguments:
@@ -193,3 +192,29 @@ def extract_http_scheme_host_port(http_url: str) -> Tuple:
     if not http_info.scheme or not http_info.hostname or not http_info.port:
         raise ValueError(http_url + " is not in http(s)://hostname:port format")
     return http_info.scheme, http_info.hostname, http_info.port
+
+
+def get_appname_from_path(absolute_path):
+    """Gets name of the app from its path.
+
+    Arguments:
+        absolute_path: path of app
+
+    Returns:
+    """
+    absolute_path = os.path.normpath(absolute_path)
+    parts = absolute_path.split(os.path.sep)
+    parts.reverse()
+    for key in ("apps", "peer-apps", "manager-apps"):
+        try:
+            idx = parts.index(key)
+        except ValueError:
+            continue
+        else:
+            try:
+                if parts[idx + 1] == "etc":
+                    return parts[idx - 1]
+            except IndexError:
+                pass
+            continue
+    return "-"

@@ -4,11 +4,11 @@ Installation
 Supported Versions
 ------------------
 +---------------------------------+----------------------------------------+
-| **PowerMax for Splunk**         | 7.0.0                                  |
+| **PowerMax for Splunk**         | 8.0.0                                  |
 +---------------------------------+----------------------------------------+
-| **Technology Add-On**           | 7.0.0                                  |
+| **Technology Add-On**           | 8.0.0                                  |
 +---------------------------------+----------------------------------------+
-| **Minimum Unisphere Version**   | 10.2.0.0                               |
+| **Minimum Unisphere Version**   | 10.1.0.0                               |
 +---------------------------------+----------------------------------------+
 | **Array Model**                 | VMAX-3, VMAX AFA, PowerMax             |
 +---------------------------------+----------------------------------------+
@@ -24,6 +24,13 @@ Supported Versions
 .. note::
     For PowerMax 2500 and 8500 models, minimum operating environment of PowerMax OS 10 and Management Software Unisphere
     for PowerMax version 10. For older PowerMax models Unisphere 10 is required.
+
+.. note::
+    Unisphere 10.5 or later is recommended. Unisphere 10.1 to 10.4 are
+    supported, but performance metric collection is limited to KPI metrics
+    only on those versions because the bulk performance endpoints do not
+    accept the ``metric_type`` filter before 10.5. The add-on logs a warning
+    and continues when it detects one of these versions.
 
 
 .. note::
@@ -85,11 +92,20 @@ input configuration.
 
 SSL Configuration
 -----------------
-SSL is enabled by default in the TA when adding inputs. In order to
-retrieve the required certificate from Unisphere follow the following steps:
+SSL certificate verification is enabled by default in the TA when adding
+inputs. For this to succeed, Unisphere for PowerMax must serve a certificate
+that the Splunk server trusts.
 
-1. Get the CA certificate of the Unisphere server. This pulls the CA cert file
-and saves it as ``.pem`` file:
+Each data input has an ``SSL Verification`` setting which accepts ``true``
+(the default), ``false``, or the path to a CA bundle on the Splunk server.
+
+.. seealso::
+    :doc:`ssl_configuration` provides the complete procedure for generating
+    and signing a Unisphere certificate, trusting it on the Splunk server,
+    and troubleshooting certificate errors.
+
+For a self-signed certificate, or as a quick check of what Unisphere is
+serving, the certificate can be retrieved with ``openssl``:
 
 .. code-block:: bash
 
@@ -101,28 +117,10 @@ PowerMax server. By default Unisphere uses port ``8443`` so you will need to
 change this if not using the default Unisphere port.
 
 .. note::
-    Step 2 is optional, if you prefer you can specify the path to the
-    certificate when configuring your data inputs in Splunk. If you prefer this
-    method please skip to step 3.
-
-2. Add the cert to the system certificate bundle
-so no certificate path is specified in the PowerMax data input, copy the
-.pem file to the system certificate directory as a ``.crt`` file:
-
-.. code-block:: bash
-
-    $ sudo cp unisphere.pem /usr/share/ca-certificates/unisphere.crt
-
-Update CA certificate database with the following commands:
-
-.. code-block:: bash
-
-    $ sudo dpkg-reconfigure ca-certificates
-    $ sudo update-ca-certificates
-
-Check that the new ``unisphere.crt`` certificate will activate by selecting
-``ask`` in the new dialog window. If it is not enabled for activation, use the
-``up`` and ``down`` keys to select, and the ``space`` key to enable or disable.
+    Extracting the server certificate this way is only appropriate for
+    self-signed certificates. When Unisphere uses a CA-signed certificate you
+    should trust the issuing CA instead, so that renewed certificates continue
+    to validate. See :doc:`ssl_configuration`.
 
 
 Installing the TA and App
@@ -142,10 +140,9 @@ You will need to restart to complete the installation process.
 For the remainder of this section the process of installing from a local file
 will be detailed.
 
-1. Download the TA and App from Splunk Base.
+1. Download the TA from Splunk Base.
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise`_
-- `Dell EMC PowerMax App for Splunk Enterprise`_
 
 2. From your Splunk home screen, click the cog icon beside ``Apps`` to navigate
 to the Apps section.
@@ -160,22 +157,13 @@ top right corner of the page.
 
 5. Once the upload is complete you will be prompted to restart Splunk to
 complete the installation, click ``Restart now``. When Splunk restarts,
-navigate back to the home screen and you will now see a dashboard panel for the
-PowerMax for Splunk TA.
-
-6. Repeat steps 2 to 4 to install the PowerMax for Splunk App, you will not be
-prompted to restart on this occasion as the App does not require it.
+navigate back to the home screen and you will now see the PowerMax for Splunk
+TA in your app list.
 
 .. note::
     The process for adding arrays to the Splunk environment is detailed in the
     :doc:`configuration` section of this documentation.
 
-.. note::
-    There is an additional configuration step required for the App to function
-    correctly if using indexes other than the Splunk default index, this is
-    detailed in the :doc:`configuration` section of this documentation.
-
 .. URL LINKS
 
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise`: https://splunkbase.splunk.com/app/3416/
-.. _`Dell EMC PowerMax App for Splunk Enterprise`: https://splunkbase.splunk.com/app/3467/

@@ -1,5 +1,5 @@
 #
-# Copyright 2024 Splunk Inc.
+# Copyright 2025 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,26 +13,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
 """This module contains Splunk credential related interfaces."""
 
-import json
 import re
 import warnings
-from typing import Dict, List
 
 from splunklib import binding, client
 
 from . import splunk_rest_client as rest_client
-from .net_utils import validate_scheme_host_port
-from .splunkenv import get_splunkd_access_info
 from .utils import retry
 
 __all__ = [
     "CredentialException",
     "CredentialNotExistException",
     "CredentialManager",
-    "get_session_key",
 ]
 
 
@@ -236,7 +230,7 @@ class CredentialManager:
                 f"Failed to delete password of realm={self._realm}, user={user}"
             )
 
-    def get_raw_passwords(self) -> List[client.StoragePassword]:
+    def get_raw_passwords(self) -> list[client.StoragePassword]:
         """Returns all passwords in the "raw" format."""
         warnings.warn(
             "Please pass realm to the CredentialManager, "
@@ -244,13 +238,13 @@ class CredentialManager:
         )
         return self._storage_passwords.list(count=-1)
 
-    def get_raw_passwords_in_realm(self) -> List[client.StoragePassword]:
+    def get_raw_passwords_in_realm(self) -> list[client.StoragePassword]:
         """Returns all passwords within the realm in the "raw" format."""
         if self._realm is None:
             raise ValueError("No realm was specified")
         return self._storage_passwords.list(count=-1, search=f"realm={self._realm}")
 
-    def get_clear_passwords(self) -> List[Dict[str, str]]:
+    def get_clear_passwords(self) -> list[dict[str, str]]:
         """Returns all passwords in the "clear" format."""
         warnings.warn(
             "Please pass realm to the CredentialManager, "
@@ -259,14 +253,14 @@ class CredentialManager:
         raw_passwords = self.get_raw_passwords()
         return self._get_clear_passwords(raw_passwords)
 
-    def get_clear_passwords_in_realm(self) -> List[Dict[str, str]]:
+    def get_clear_passwords_in_realm(self) -> list[dict[str, str]]:
         """Returns all passwords within the realm in the "clear" format."""
         if self._realm is None:
             raise ValueError("No realm was specified")
         raw_passwords = self.get_raw_passwords_in_realm()
         return self._get_clear_passwords(raw_passwords)
 
-    def _get_all_passwords_in_realm(self) -> List[client.StoragePassword]:
+    def _get_all_passwords_in_realm(self) -> list[client.StoragePassword]:
         warnings.warn(
             "_get_all_passwords_in_realm is deprecated, "
             "please use get_raw_passwords_in_realm instead.",
@@ -281,8 +275,8 @@ class CredentialManager:
         return all_passwords
 
     def _get_clear_passwords(
-        self, passwords: List[client.StoragePassword]
-    ) -> List[Dict[str, str]]:
+        self, passwords: list[client.StoragePassword]
+    ) -> list[dict[str, str]]:
         results = {}
         ptn = re.compile(rf"(.+){self.SEP}(\d+)")
         for password in passwords:
@@ -331,7 +325,7 @@ class CredentialManager:
         return list(results.values())
 
     @retry(exceptions=[binding.HTTPError])
-    def _get_all_passwords(self) -> List[Dict[str, str]]:
+    def _get_all_passwords(self) -> list[dict[str, str]]:
         warnings.warn(
             "_get_all_passwords is deprecated, "
             "please use get_all_passwords_in_realm instead.",
@@ -339,56 +333,3 @@ class CredentialManager:
         )
         passwords = self._storage_passwords.list(count=-1)
         return self._get_clear_passwords(passwords)
-
-
-@retry(exceptions=[binding.HTTPError])
-def get_session_key(
-    username: str,
-    password: str,
-    scheme: str = None,
-    host: str = None,
-    port: int = None,
-    **context: dict,
-) -> str:
-    """Get splunkd access token.
-
-    Arguments:
-        username: The Splunk account username, which is used to authenticate the Splunk instance.
-        password: The Splunk account password.
-        scheme: (optional) The access scheme, default is None.
-        host: (optional) The host name, default is None.
-        port: (optional) The port number, default is None.
-        context: Other configurations for Splunk rest client.
-
-    Returns:
-        Splunk session key.
-
-    Raises:
-        CredentialException: If username/password are invalid.
-        ValueError: if scheme, host or port are invalid.
-
-    Examples:
-       >>> get_session_key('user', 'password')
-    """
-    validate_scheme_host_port(scheme, host, port)
-
-    if any([scheme is None, host is None, port is None]):
-        scheme, host, port = get_splunkd_access_info()
-
-    uri = "{scheme}://{host}:{port}/{endpoint}".format(
-        scheme=scheme, host=host, port=port, endpoint="services/auth/login"
-    )
-    _rest_client = rest_client.SplunkRestClient(
-        None, "-", "nobody", scheme, host, port, **context
-    )
-    try:
-        response = _rest_client.http.post(
-            uri, username=username, password=password, output_mode="json"
-        )
-    except binding.HTTPError as e:
-        if e.status != 401:
-            raise
-
-        raise CredentialException("Invalid username/password.")
-
-    return json.loads(response.body.read())["sessionKey"]

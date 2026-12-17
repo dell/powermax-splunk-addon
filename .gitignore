@@ -125,10 +125,22 @@ dmypy.json
 .pyre/
 
 # Sphinx Docs Build
+docs/build/
 !docs/build/html
 
 # IDE
 .idea/
+.vscode/
+*.iml
 
 # Pickle files from CI tests
 *.p
+
+# Splunk runtime state — never ship in the package
+local/
+metadata/local.meta
+*.spl
+
+# Virtual environments
+.venv/
+splunk-venv/

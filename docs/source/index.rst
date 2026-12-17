@@ -4,6 +4,7 @@
 
     overview
     installation
+    ssl_configuration
     configuration
     metrics
     support
@@ -13,52 +14,43 @@ Welcome to the official PowerMax for Splunk documentation!
 
 Overview
 --------
-PowerMax for Splunk provides Splunk users with a backend Technology Add-on (TA)
-and frontend app to simplify interaction with Splunk Enterprise environments.
+PowerMax for Splunk provides Splunk users with a Technology Add-on (TA) for
+Splunk Enterprise.
 
 The Splunk Technology Add-on for PowerMax allows a Splunk Enterprise
 administrator to collect inventory, performance information, alert, and audit
-log information from VMAX/PowerMax storage arrays. The TA is a wrapper
-around the opensource library PyU4V_, providing programmatic access to the
-Unisphere for PowerMax REST API.  You can directly analyse data use it as a
-contextual data feed to correlate with other operational or security data in
-Splunk Enterprise.
+log information from VMAX/PowerMax storage arrays. The TA communicates
+directly with the Unisphere for PowerMax REST API. You can directly analyse
+data or use it as a contextual data feed to correlate with other operational or
+security data in Splunk Enterprise.
 
-The Splunk App for Dell EMC PowerMax allows a Splunk Enterprise administrator
-to data from PowerMax arrays through the TA and present them in pre-built
-dashboards, tables, and time charts for in-depth analysis.
-
-The TA and App can be downloaded from the links below:
+The TA can be downloaded from Splunk Base:
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise`_
-- `Dell EMC PowerMax App for Splunk Enterprise`_
 
-From the PowerMax for Splunk 3.x release code for both the TA and app will be
-actively managed and maintained from the public Dell GitHub repo. The source
-for both code can be viewed and downloaded from the links below:
+The TA source code is maintained on the public Dell GitHub repo:
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise source`_
-- `Dell EMC PowerMax App for Splunk Enterprise source`_
 
 
 Version Info
 ------------
 +---------------------------------+----------------------------------------+
-| **PowerMax for Splunk**         | 7.0.0                                                    |
+| **PowerMax for Splunk**         | 8.0.0                                  |
 +---------------------------------+----------------------------------------+
-| **Technology Add-On**           | 7.0.0                                                    |
+| **Technology Add-On**           | 8.0.0                                  |
 +---------------------------------+----------------------------------------+
-| **Minimum Unisphere Version**   | 10.2.0                                 |
+| **Minimum Unisphere Version**   | 10.1.0                                 |
 +---------------------------------+----------------------------------------+
 | **Array Model**                 | VMAX-3, VMAX AFA, PowerMax             |
 +---------------------------------+----------------------------------------+
 | **Array uCode**                 | HyperMax OS, PowerMax OS               |
 +---------------------------------+----------------------------------------+
-| **Minimum Splunk Version**      | Splunk Enterprise 8.2                  |
+| **Minimum Splunk Version**      | Splunk Enterprise 10.4                 |
 +---------------------------------+----------------------------------------+
 | **Platforms**                   | Linux, Windows                         |
 +---------------------------------+----------------------------------------+
-| **Python**                      | Splunk Native 3.7                      |
+| **Python**                      | Splunk Native 3.13                     |
 +---------------------------------+----------------------------------------+
 
 .. note::
@@ -74,16 +66,20 @@ Version Info
 Getting Started
 ---------------
 :doc:`overview`
-    About the TA and App, what's new, contact information, and hours of
-    operation.
+    About the TA, what's new, contact information, and hours of operation.
 
 :doc:`installation`
     Supported versions, enabling performance metrics collection in Unisphere,
-    configuring Unisphere users permissions for Splunk, SSL configuration, and
-    installing the TA and App.
+    configuring Unisphere user permissions for Splunk, SSL configuration, and
+    installing the TA.
+
+:doc:`ssl_configuration`
+    Configuring Unisphere server certificates, trusting them on the Splunk
+    server, the ``SSL Verification`` data input setting, and troubleshooting
+    certificate errors.
 
 :doc:`configuration`
-    Configuring PowerMax for Splunk TA and App for your environment.
+    Configuring the PowerMax for Splunk TA for your environment.
 
 :doc:`metrics`
     Detailed list of all Splunk supported Unisphere performance category
@@ -95,9 +91,8 @@ Getting Started
 
 Build your own Docs
 -------------------
-PowerMax for Splunk docs have been included with the PowerMax for Splunk TA and
-App source code, if you would like to build the docs from scratch to view
-locally use the following commands:
+PowerMax for Splunk docs are included with the TA source code. To build them
+locally:
 
 .. code-block:: bash
 
@@ -131,9 +126,6 @@ the License.
 
 .. URL LINKS
 
-.. _PyU4V: https://github.com/dell/PyU4V
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise`: https://splunkbase.splunk.com/app/3416/
-.. _`Dell EMC PowerMax App for Splunk Enterprise`: https://splunkbase.splunk.com/app/3467/
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise source`: https://github.com/dell/powermax-splunk-addon
-.. _`Dell EMC PowerMax App for Splunk Enterprise source`: https://github.com/dell/powermax-splunk-app
 .. _License: https://github.com/dell/powermax-splunk-addon/blob/master/LICENSE

@@ -2,6 +2,19 @@
 
 VERSION = 3.0
 
+# Unisphere version gates, expressed as Unisphere major version integers
+# where 101 is Unisphere 10.1 and 105 is Unisphere 10.5.
+# Enhanced bulk API endpoints were introduced in Unisphere 10.1.
+MINIMUM_UNISPHERE_VERSION = 101
+# The metric_type filter, required to collect all/custom performance metrics
+# from the bulk endpoints, was introduced in Unisphere 10.5. Earlier versions
+# return KPI metrics only.
+RECOMMENDED_UNISPHERE_VERSION = 105
+
+# Physical, addressable director ports are numbered 0-15. Higher or
+# zero-padded port IDs are virtual (iSCSI targets, NVMe/FC).
+PHYSICAL_PORT_MAX = 15
+
 # Inputs.conf keys
 INPUT_KEY = 'input_key'
 OFF = 'off'
@@ -35,7 +48,7 @@ EM_DIRECTOR = 'em_director'
 FE_PORT = 'fe_port'
 BE_PORT = 'be_port'
 RDF_PORT = 'rdf_port'
-ISCSI_TARGET = 'iscsi_target'
+ENDPOINT = 'endpoint'
 IP_INTERFACE = 'ip_interface'
 RDFS = 'rdfs'
 RDFA = 'rdfa'
@@ -67,7 +80,7 @@ REPORTING_LEVELS_KEY_MAP = {
 PERFORMANCE_CATEGORIES = [
     ARRAY, SRP, STORAGE_GROUP, FE_DIRECTOR, BE_DIRECTOR, RDF_DIRECTOR,
     IM_DIRECTOR, EDS_DIRECTOR, EM_DIRECTOR, FE_PORT, BE_PORT, RDF_PORT,
-    PORT_GROUP, HOST, INITIATOR, MASKING_VIEW, ISCSI_TARGET, IP_INTERFACE,
+    PORT_GROUP, HOST, INITIATOR, MASKING_VIEW, ENDPOINT, IP_INTERFACE,
     RDFS, RDFA
 ]
 
@@ -125,9 +138,9 @@ PERFORMANCE_KEY_MAP = {
         INPUT_KEY: 'select_pg', OFF: 'pg_off', KPI: 'pg_kpi',
         ALL: 'pg_all', CUSTOM: 'pg_custom', U4P_CAT: 'PortGroup',
         METRICS: 'select_pg_metrics'},
-    ISCSI_TARGET: {
+    ENDPOINT: {
         INPUT_KEY: 'select_iscsi', OFF: 'iscsi_off', KPI: 'iscsi_kpi',
-        ALL: 'iscsi_all', CUSTOM: 'iscsi_custom', U4P_CAT: 'ISCSITarget',
+        ALL: 'iscsi_all', CUSTOM: 'iscsi_custom', U4P_CAT: 'Endpoint',
         METRICS: 'select_iscsi_target_metrics'},
     IP_INTERFACE: {
         INPUT_KEY: 'select_iscsi', OFF: 'iscsi_off', KPI: 'iscsi_kpi',

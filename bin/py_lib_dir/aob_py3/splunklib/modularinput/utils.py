@@ -1,4 +1,4 @@
-# Copyright © 2011-2024 Splunk, Inc.
+# Copyright © 2011-2026 Splunk, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License"): you may
 # not use this file except in compliance with the License. You may obtain
@@ -42,11 +42,16 @@ def xml_compare(expected, found):
         return False
 
     # compare elements, if there is no text node, return True
-    if (expected.text is None or expected.text.strip() == "") \
-        and (found.text is None or found.text.strip() == ""):
+    if (expected.text is None or expected.text.strip() == "") and (
+        found.text is None or found.text.strip() == ""
+    ):
         return True
-    return expected.tag == found.tag and expected.text == found.text \
-            and expected.attrib == found.attrib
+    return (
+        expected.tag == found.tag
+        and expected.text == found.text
+        and expected.attrib == found.attrib
+    )
+
 
 def parse_parameters(param_node):
     if param_node.tag == "param":
@@ -58,17 +63,16 @@ def parse_parameters(param_node):
         return parameters
     raise ValueError(f"Invalid configuration scheme, {param_node.tag} tag unexpected.")
 
+
 def parse_xml_data(parent_node, child_node_tag):
     data = {}
     for child in parent_node:
         child_name = child.get("name")
         if child.tag == child_node_tag:
             if child_node_tag == "stanza":
-                data[child_name] = {
-                    "__app": child.get("app", None)
-                }
+                data[child_name] = {"__app": child.get("app", None)}
                 for param in child:
                     data[child_name][param.get("name")] = parse_parameters(param)
-        elif "item" == parent_node.tag:
+        elif parent_node.tag == "item":
             data[child_name] = parse_parameters(child)
     return data

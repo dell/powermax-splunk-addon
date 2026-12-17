@@ -13,27 +13,21 @@ Full documentation can be found in PowerMax for Splunk's `ReadTheDocs`_.
 
 The Splunk Technology Add-on for PowerMax allows a Splunk Enterprise
 administrator to collect inventory, performance information, alert, and audit
-log information from VMAX/PowerMax storage arrays. The TA is a wrapper
-around the opensource library PyU4V_, providing programmatic access to the
-Unisphere for PowerMax REST API.  You can directly analyse data use it as a
-contextual data feed to correlate with other operational or security data in
-Splunk Enterprise.
+log information from VMAX/PowerMax storage arrays. The TA communicates
+directly with the Unisphere for PowerMax REST API. You can directly analyse
+data, use it as a contextual data feed to correlate with other operational or
+security data in Splunk Enterprise.
 
-The Splunk App for Dell EMC PowerMax allows a Splunk Enterprise administrator
-to data from PowerMax arrays through the TA and present them in pre-built
-dashboards, tables, and time charts for in-depth analysis.
-
-The TA and App can be downloaded from the links below:
+The TA can be downloaded from Splunk Base:
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise`_
-- `Dell EMC PowerMax App for Splunk Enterprise`_
 
 Version Info
 ------------
 +---------------------------------+----------------------------------------+
-| **PowerMax for Splunk**         | 7.0                                    |
+| **PowerMax for Splunk**         | 8.0                                    |
 +---------------------------------+----------------------------------------+
-| **Technology Add-On**           | 7.0.0                                  |
+| **Technology Add-On**           | 8.0.0                                  |
 +---------------------------------+----------------------------------------+
 | **Minimum Unisphere Version**   | 10.2.0.0                               |
 +---------------------------------+----------------------------------------+
@@ -41,11 +35,11 @@ Version Info
 +---------------------------------+----------------------------------------+
 | **Array uCode**                 | HyperMax OS, PowerMax OS               |
 +---------------------------------+----------------------------------------+
-| **Minimum Splunk Version**      | Splunk Enterprise 8.2                  |
+| **Minimum Splunk Version**      | Splunk Enterprise 10.4                 |
 +---------------------------------+----------------------------------------+
 | **Platforms**                   | Linux, Windows                         |
 +---------------------------------+----------------------------------------+
-| **Python**                      | Splunk Native 3.7                      |
+| **Python**                      | Splunk Native 3.13                     |
 +---------------------------------+----------------------------------------+
 
 Note
@@ -57,27 +51,25 @@ Note
     There is **no** support for Python 2.x, it reached end-of-life in
     January 2020.
 
-Installing the TA and App
--------------------------
-The PowerMax for Splunk TA can be installed from the Unisphere UI in two ways:
+Installing the TA
+-----------------
+The PowerMax for Splunk TA can be installed in two ways:
 
-1. Installed from local copies of the TA and App ``.spl`` files downloaded from
+1. Installed from a local copy of the TA ``.spl`` file downloaded from
 Splunk Base.
 
 or...
 
 2. Installed directly from the Splunk Enterprise UI via ``Find More Apps`` and
-searching for ``PowerMax``. The TA and App will appear in the search,
-simply click install for the add-on to install it in your Splunk environment.
-You will need to restart to complete the installation process.
+searching for ``PowerMax``. The TA will appear in the search results — simply
+click install. You will need to restart to complete the installation process.
 
 For the remainder of this section the process of installing from a local file
 will be detailed.
 
-1. Download the TA and App(Sample Dashboards) from Splunk Base.
+1. Download the TA from Splunk Base.
 
 - `Dell EMC PowerMax Add-on for Splunk Enterprise`_
-- `Dell EMC PowerMax App for Splunk Enterprise`_
 
 2. From your Splunk home screen, click the cog icon beside ``Apps`` to navigate
 to the Apps section.
@@ -90,11 +82,8 @@ top right corner of the page.
 
 5. Once the upload is complete you will be prompted to restart Splunk to
 complete the installation, click ``Restart now``. When Splunk restarts,
-navigate back to the home screen and you will now see a dashboard panel for the
-PowerMax for Splunk TA.
-
-6. Repeat steps 2 to 4 to install the PowerMax for Splunk App, you will not be
-prompted to restart on this occasion as the App does not require it.
+navigate back to the home screen and you will now see the PowerMax for Splunk
+TA in your app list.
 
 Configuring the TA
 ------------------
@@ -271,6 +260,6 @@ information as possible about the problem including:
 .. _ReadTheDocs: https://powermax-for-splunk.readthedocs.io/en/latest/overview.html
 .. _PyU4V: https://github.com/dell/PyU4V
 .. _`Dell EMC PowerMax Add-on for Splunk Enterprise`: https://splunkbase.splunk.com/app/3416/
-.. _`Dell EMC PowerMax App for Splunk Enterprise`: https://splunkbase.splunk.com/app/3467/
+
 .. _`Dell GitHub`: https://github.com/dell
 

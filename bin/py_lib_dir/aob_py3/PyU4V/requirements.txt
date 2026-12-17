@@ -1,6 +1,0 @@
-#Requirements.txt added for sphinx in version 10.2
-six
-requests
-urllib3
-prettytable
-sphinx_rtd_theme

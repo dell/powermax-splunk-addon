@@ -84,6 +84,26 @@ fields = [
         )
     ), 
     field.RestField(
+        'u4v_ssl_verify',
+        required=False,
+        encrypted=False,
+        default='true',
+        validator=validator.String(
+            min_len=0, 
+            max_len=8192, 
+        )
+    ),
+    field.RestField(
+        'u4v_ssl_ca_bundle',
+        required=False,
+        encrypted=False,
+        default=None,
+        validator=validator.String(
+            min_len=0,
+            max_len=4096,
+        )
+    ),
+    field.RestField(
         'rest_request_timeout',
         required=False,
         encrypted=False,

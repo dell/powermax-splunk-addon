@@ -12,14 +12,14 @@ from SplunkBase.
 
 setuptools.setup(
     name='PowerMaxSplunkAddOnTestSuite',
-    version='5.0.0',
+    version='8.0.0',
     url='https://github.com/dell/splunk/',
     author='Dell Inc. or its subsidiaries',
     author_email='Philip.Sheehan@dell.com',
     description="PowerMax for Splunk standalone install for testing.",
     packages=setuptools.find_packages(),
-    install_requires=['requests', 'six', 'urllib3'],
+    install_requires=['requests', 'urllib3'],
     include_package_data=True,
-    python_requires='>=3.6, <=3.9',
+    python_requires='>=3.9',
     tests_require=['pytest', 'pytest-cov', 'mock', 'testtools'],
     test_suite='tests')

@@ -1,5 +1,5 @@
 #
-# Copyright 2024 Splunk Inc.
+# Copyright 2025 Splunk Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,14 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-
 """This module provides a base class of Splunk modular input."""
 
 import logging
 import sys
 import traceback
 from abc import ABCMeta, abstractmethod
-from typing import Callable, List
+from typing import Callable
 from urllib import parse as urlparse
 from xml.etree import ElementTree as ET  # nosemgrep
 
@@ -107,6 +106,7 @@ class ModularInput(metaclass=ABCMeta):
     # Input name of Splunk HEC, must be overridden if use_hec_event_writer
     # is True
     hec_input_name = None
+    hec_global_settings_schema = False
 
     def __init__(self):
         # Validate properties
@@ -230,6 +230,7 @@ class ModularInput(metaclass=ABCMeta):
                     scheme=self.server_scheme,
                     host=self.server_host,
                     port=self.server_port,
+                    global_settings_schema=self.hec_global_settings_schema,
                 )
             except binding.HTTPError:
                 logging.error(
@@ -279,7 +280,7 @@ class ModularInput(metaclass=ABCMeta):
 
         return defused_et.tostring(scheme.to_xml(), encoding="unicode")
 
-    def extra_arguments(self) -> List:
+    def extra_arguments(self) -> list:
         """Extra arguments for modular input.
 
         Default implementation is returning an empty list.
